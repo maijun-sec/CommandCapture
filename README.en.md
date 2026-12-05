@@ -1164,11 +1164,14 @@ PP+0x70 = CommandLine
 ```
 The only difference is the **pointer width**, not the field offsets.
 
-### 4. The parent process PID can only be obtained from the PEB
+### 4. The parent process PID can only be obtained from NtQueryInformationProcess
 
 The `CREATE_PROCESS_DEBUG_EVENT` structure contains **no** parent process information and no `lpCommandLine` either.
 The parent process PID comes from `NtQueryInformationProcess` returning
 `PROCESS_BASIC_INFORMATION.InheritedFromUniqueProcessId`.
+
+**Do not guess at offsets inside the PEB**: reading `PEB+0x08` was measured to yield `0xFFFFFFFF` --
+that field is not at `0x08` in the x64 PEB.
 
 ### 5. The CRT rules for backslash escaping
 
