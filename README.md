@@ -1164,11 +1164,14 @@ PP+0x70  = CommandLine
 ```
 区别只在**指针宽度**，不在字段偏移。
 
-### 4. 父进程 PID 只能从 PEB 拿
+### 4. 父进程 PID 只能从 NtQueryInformationProcess 拿
 
 `CREATE_PROCESS_DEBUG_EVENT` 结构里**没有**父进程信息，也没有 `lpCommandLine`。
 父进程 PID 来自 `NtQueryInformationProcess` 返回的
 `PROCESS_BASIC_INFORMATION.InheritedFromUniqueProcessId`。
+
+**不要去猜 PEB 里的偏移**：实测读 `PEB+0x08` 得到的是 `0xFFFFFFFF` ——
+那个字段在 x64 的 PEB 里并不在 `0x08`。
 
 ### 5. 反斜杠转义的 CRT 规则
 
