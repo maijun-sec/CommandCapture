@@ -351,6 +351,16 @@ CompileCommand CommandParser::parseArgv(const std::vector<std::string>& argv,
             continue;
         }
         // MSVC: /Fe<file> is the exe output, /Fo<dir> is the obj output
+        //
+        // Both spellings exist for /Fo: the attached one ("/Foobj.obj")
+        // and the separated one ("/Fo obj.obj").
+        if (a == "/Fo") {
+            std::string v;
+            if (takeNext(argv, &i, &v) && cmd.outputFile.empty()) {
+                cmd.outputFile = v;
+            }
+            continue;
+        }
         if (a.rfind("/Fe", 0) == 0) {
             cmd.outputFile = a.substr(3);
             continue;
@@ -404,14 +414,21 @@ CompileCommand CommandParser::parseArgv(const std::vector<std::string>& argv,
         // ── Pre-included header ─────────────────────────────────────────
         //
         // gcc/clang: -include <file>
-        // MSVC:       /FI<file>  (no space)
+        // MSVC:       /FI<file>  (no space) or /FI <file>  (with space)
         //
         // Why it is recorded rather than dropped: a forced include
         // **changes the meaning of the translation unit** -- it can
         // define macros that change which code compiles. Dropping it
         // silently would make the translated command compile something
         // **different**, which is worse than reporting a loss.
-        if (a == "-include") {
+        //
+        // The separated form matters more than it looks: a header that
+        // is not recognised as a forced include falls through to the
+        // "non-option argument" branch and is mistaken for a **source
+        // file** -- and then the compilation database names the header
+        // as the translation unit instead of the source that includes
+        // it.
+        if (a == "-include" || a == "/FI") {
             std::string v;
             if (takeNext(argv, &i, &v)) cmd.preIncludes.push_back(v);
             continue;
@@ -435,6 +452,16 @@ CompileCommand CommandParser::parseArgv(const std::vector<std::string>& argv,
             continue;
         }
         // MSVC: /external:I<dir> and /imsvc<dir>
+        //
+        // Both spellings exist: the attached one ("/external:Ifoo") and
+        // the separated one ("/external:I foo").  The separated one is
+        // the more common in a build log, and a directory that is not
+        // recognised here would be mistaken for a source file.
+        if (a == "/external:I" || a == "/imsvc") {
+            std::string v;
+            if (takeNext(argv, &i, &v)) cmd.systemDirs.push_back(v);
+            continue;
+        }
         if (a.rfind("/external:I", 0) == 0 && a.size() > 11) {
             cmd.systemDirs.push_back(a.substr(11));
             continue;

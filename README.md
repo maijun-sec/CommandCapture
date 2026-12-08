@@ -281,9 +281,11 @@ ccap compdb capture <构建命令...>    跑一次构建并抓编译命令
 compdb 选项:
   --config <file>              配置文件（JSON）
   --output <file>              输出文件（默认 compile_commands.json）
-  --output-format <clang|clang-cmd|translated>
+  --output-format <clang|clang-cmd|clang-db|translated>
                                输出格式（默认 clang）
                                  clang       compile_commands.json，原样保留
+                                 clang-db    compile_commands.json，条目是
+                                             clang 命令（目录与文件不变）
                                  clang-cmd   每行一条真正的 clang 命令
                                  translated  分析器风格的参数
   --keep-scripts               保留脚本命令（默认过滤掉）
@@ -523,13 +525,63 @@ notes: runtime library selection /MD was dropped; the ABI may differ from the or
 运行时库（`/MD` / `/MT`）那一行特别标出来 —— 它影响的是 **ABI**，
 不只是开关，丢掉之后可能表现为链接错误，而不是编译错误。
 
-三种输出格式的区别：
+四种输出格式的区别：
 
 | 格式 | 含义 |
 |---|---|
 | `clang` | `compile_commands.json`，**原样保留**原始 argv —— 忠实记录这次构建 |
+| `clang-db` | `compile_commands.json`，**每条都是 clang 命令** —— 目录与编译单元不变，参数改写成 clang 拼写 |
 | `clang-cmd` | 每行一条**真正的 clang 命令** —— 用 clang 重放这次构建 |
 | `translated` | 分析器风格的参数（`--sys_include` 等） |
+
+### 导出：clang 样式的编译库（`clang-db`）
+
+`clang-cmd` 给出的是**命令**，不是**编译库**。而一个要消费编译库的前端
+（比如把参数直接交给 libclang 的那种）需要的是 `compile_commands.json`，
+而且它的每一条都得是 clang 参数 —— `clang` 格式是原样保留的原始 argv，
+对它们没有用。
+
+`clang-db` 就是这个中间形态：
+
+```bash
+ccap compdb export build-log.txt --output-format clang-db --level ast \
+     --output compile_commands.json
+```
+
+输入是 MSVC：
+
+```
+cl.exe /c /I"..\inc" /DWIN32 /std:c++17 /c main.cpp
+```
+
+输出是：
+
+```json
+[
+  {
+    "directory": "D:/proj/src",
+    "arguments": ["clang++", "-c", "-std=c++17", "-I../inc", "-DWIN32",
+                  "D:/proj/src/main.cpp"],
+    "file": "D:/proj/src/main.cpp",
+    "compiler": "C:/VS/bin/cl.exe"
+  }
+]
+```
+
+三件事值得说明：
+
+- **`directory` 与 `file` 原样保留。** 相对包含路径只对着正确的目录才
+  解析得出来；把目录丢了，编译库就废了。
+- **驱动按语言选**：`clang` 是 C，`clang++` 是 C++。MSVC 家族自己的驱动
+  是 `clang-cl`，它两种语言都编，说不清语言 —— 而驱动选错**会改变 ABI**。
+- **多一个 `compiler` 扩展字段**，记录构建真正用的编译器。规范里没有这个
+  字段，不认识它的消费者会忽略它。它存在是因为翻译之后**只有原编译器**
+  知道自己是哪个目标的（`-dumpmachine`）。
+
+`--level ast` 决定保留哪些选项：保留「改变翻译单元含义」的那一组
+（包含路径、宏、语言标准、目标三元组、强制包含），丢掉只影响代码生成的
+那一组。
+
 
 ### 配置
 

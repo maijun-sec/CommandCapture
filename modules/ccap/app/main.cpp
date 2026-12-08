@@ -54,6 +54,11 @@ int cmdShow(const cli::Options& opts);
 int cmdExport(const cli::Options& opts);
 int cmdTranslate(const cli::Options& opts);
 int cmdMap(const cli::Options& opts);
+// The compilation database with clang-style arguments (shared with the
+// "export" subcommand, so the two cannot drift apart).
+std::string exportClangStyleDb(const std::vector<CompileCommand>& kept,
+                               const CompdbConfig& config,
+                               const cli::Options& opts);
 }  // namespace compdb
 }  // namespace ccap
 
@@ -347,6 +352,14 @@ int main(int argc, char** argv) {
                                                               actx);
         } else if (format == "clang-cmd") {
             content = ccap::compdb::exportClangCommands(kept);
+        } else if (format == "clang-db") {
+            content = ccap::compdb::exportClangStyleDb(kept, config, cli);
+            if (content.empty()) {
+                std::fprintf(stderr, "error: cannot produce the clang-style "
+                                     "database (the retention level was "
+                                     "rejected)\n");
+                return 2;
+            }
         } else {
             content = ccap::compdb::exportClangCompilationDb(kept);
         }

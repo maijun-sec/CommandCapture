@@ -290,6 +290,30 @@ TranslateLevel resolveLevel(const CompdbConfig& config,
 }  // namespace
 
 // ═══════════════════════════════════════════════════════════════════════════
+// The clang-style compilation database
+// ═══════════════════════════════════════════════════════════════════════════
+
+// The compilation database with clang-style arguments.
+//
+// Shared by the "export" subcommand and by the "build" path in main.cpp.
+// The two produce the same shapes, and they must not drift apart: a
+// database that looks different depending on which command produced it
+// is a database nobody can rely on.
+//
+// An empty string means the retention level was not understood -- the
+// caller reports that and stops.
+std::string exportClangStyleDb(const std::vector<CompileCommand>& kept,
+                               const CompdbConfig& config,
+                               const cli::Options& opts) {
+    bool levelOk = false;
+    TranslateLevel level = resolveLevel(config, opts, &levelOk);
+    if (!levelOk) return std::string();
+
+    OptionMapper mapper = buildMapperFor(config, opts);
+    return exportClangStyleCompilationDb(kept, mapper, level, nullptr);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // list -- the full list of compiler types
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -658,6 +682,13 @@ int cmdExport(const cli::Options& opts) {
         content = exportTranslatedCommands(kept, registry, ctx);
     } else if (format == "clang-cmd") {
         content = exportClangCommands(kept);
+    } else if (format == "clang-db") {
+        content = exportClangStyleDb(kept, config, opts);
+        if (content.empty()) {
+            std::fprintf(stderr, "error: cannot produce the clang-style "
+                                 "database (the retention level was rejected)\n");
+            return 2;
+        }
     } else {
         content = exportClangCompilationDb(kept);
     }

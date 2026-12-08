@@ -1042,32 +1042,48 @@ CompilerProfile makeMsvcFamilyProfile() {
     p.includeEnvVars = {"INCLUDE", "LIB"};
 
     // ── Include paths ────────────────────────────────────────────────
-    p.rules.push_back(mr("I", kShapeNone | kShapeAttached | kShapePath,
+    //
+    // The MSVC spelling is "/I<dir>" or "/I <dir>" -- both spellings
+    // are in the wild, and CMake uses the second one.  The
+    // kShapeUnattached flag is what makes the separated form work: it
+    // takes the next argv entry as the value.
+    p.rules.push_back(mr("I", kShapeNone | kShapeAttached | kShapeUnattached |
+                            kShapePath,
                         OptionClass::Include, "-I%s",
                         "the user include path"));
-    p.rules.push_back(mr("external:I", kShapeNone | kShapeAttached | kShapePath,
+    p.rules.push_back(mr("external:I", kShapeNone | kShapeAttached |
+                                    kShapeUnattached | kShapePath,
                         OptionClass::SystemInclude, "-isystem %s",
                         "a system include path"));
-    p.rules.push_back(mr("imsvc", kShapeNone | kShapeAttached | kShapePath,
+    p.rules.push_back(mr("imsvc", kShapeNone | kShapeAttached |
+                                kShapeUnattached | kShapePath,
                         OptionClass::SystemInclude, "-isystem %s",
                         "a system include path"));
 
     // ── The framework path (macOS, for the clang-cl driver) ─────────
-    p.rules.push_back(mr("F", kShapeNone | kShapeAttached | kShapePath,
+    p.rules.push_back(mr("F", kShapeNone | kShapeAttached | kShapeUnattached |
+                            kShapePath,
                         OptionClass::Framework, "-F %s",
                         "a framework path"));
 
     // ── Macros ───────────────────────────────────────────────────────
-    p.rules.push_back(mr("D", kShapeNone | kShapeAttached,
+    //
+    // "/D NAME" is the spelling CMake uses; "/DNAME" is the spelling
+    // Visual Studio uses.  Both have to work, because a macro that is
+    // silently lost changes which code compiles.
+    p.rules.push_back(mr("D", kShapeNone | kShapeAttached | kShapeUnattached,
                         OptionClass::Macro, "-D%s",
                         "a macro definition"));
-    p.rules.push_back(mr("U", kShapeNone | kShapeAttached,
+    p.rules.push_back(mr("U", kShapeNone | kShapeAttached | kShapeUnattached,
                         OptionClass::MacroUndef, "-U%s",
                         "a macro undef: dropping it changes the meaning "
                         "of every macro"));
 
     // ── The forced include ───────────────────────────────────────────
-    p.rules.push_back(mr("FI", kShapeNone | kShapeAttached,
+    //
+    // "/FI <file>" is the usual spelling -- the file is a separate
+    // token, so the unattached form is the one that matters.
+    p.rules.push_back(mr("FI", kShapeNone | kShapeAttached | kShapeUnattached,
                         OptionClass::PreInclude, "-include %s",
                         "a force-included header"));
 
@@ -1118,7 +1134,7 @@ CompilerProfile makeMsvcFamilyProfile() {
                         "the optimisation level"));
 
     // ── The output file ──────────────────────────────────────────────
-    p.rules.push_back(mr("Fo", kShapeNone | kShapeAttached,
+    p.rules.push_back(mr("Fo", kShapeNone | kShapeAttached | kShapeUnattached,
                         OptionClass::Output, "-o %s",
                         "the object file"));
     p.rules.push_back(mr("Fe", kShapeNone | kShapeAttached,
@@ -1760,23 +1776,15 @@ std::vector<std::string> OptionMapper::map(const CompileCommand& cmd,
     // The C++ driver is needed when the translation unit is C++, because
     // clang++ links libstdc++ and clang does not. Picking the wrong
     // driver changes the **ABI** of the produced artifact.
+    //
+    // The language itself is decided by isCppTranslationUnit() -- the
+    // one place that question is answered, so that this table, the
+    // driver choice and the compilation database exporter cannot
+    // disagree about it.
     std::string driver = profile.driver;
     if (driver.empty()) driver = "clang";
 
-    bool isCpp = false;
-    for (const auto& src : cmd.sourceFiles) {
-        std::string ext = ccap::extensionOf(src);
-        if (ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".c++" ||
-            ext == ".C" || ext == ".mm") {
-            isCpp = true;
-            break;
-        }
-    }
-    if (cmd.forcedLanguage == "cpp") isCpp = true;
-    if (cmd.forcedLanguage == "c") isCpp = false;
-    for (const auto& kv : cmd.perFileLanguages) {
-        if (kv.second == "cpp") isCpp = true;
-    }
+    bool isCpp = isCppTranslationUnit(cmd);
 
     if (isCpp && !profile.cppDriver.empty()) driver = profile.cppDriver;
     out.push_back(driver);
@@ -2088,7 +2096,16 @@ std::vector<std::string> OptionMapper::map(const CompileCommand& cmd,
             const std::string& next = cmd.argv[i + 1];
             // The next entry must not itself be an option -- otherwise
             // "-I -Dfoo" would swallow the -D.
-            bool nextIsOption = !next.empty() && next[0] == '-';
+            //
+            // The option prefix follows the **family**: the unix
+            // families spell their options with a dash, the MSVC family
+            // with a slash.  Using the wrong one would let "/D
+            // /std:c++17" swallow the language standard as the macro's
+            // value -- and a macro that silently swallows the next
+            // option is a macro that changes the program.
+            bool nextIsOption = !next.empty() &&
+                                (next[0] == '-' ||
+                                 (raw[0] == '/' && next[0] == '/'));
             if (!nextIsOption) {
                 value = next;
                 hasValue = true;

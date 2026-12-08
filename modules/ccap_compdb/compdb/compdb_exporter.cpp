@@ -125,6 +125,84 @@ std::string exportClangCompilationDb(const std::vector<CompileCommand>& commands
     return out;
 }
 
+std::string exportClangStyleCompilationDb(
+    const std::vector<CompileCommand>& commands,
+    const OptionMapper& mapper,
+    TranslateLevel level,
+    std::vector<MappingReport>* reports) {
+    // The same JSON shape as exportClangCompilationDb(), with one
+    // difference: the arguments are the **translated** ones.
+    //
+    // The working directory and the compilation unit are copied over
+    // unchanged.  They are what makes the database usable: a relative
+    // include path only resolves against the right directory, and the
+    // "file" field has to name the translation unit the entry is about.
+    std::string out = "[\n";
+    bool firstEntry = true;
+
+    for (const auto& cmd : commands) {
+        if (cmd.sourceFiles.empty()) continue;   // a link-only command has no compilation unit
+
+        MappingReport report;
+        std::vector<std::string> args = mapper.map(cmd, level, &report);
+        if (args.empty()) continue;
+        if (reports) reports->push_back(report);
+
+        // The driver is the **language-aware** one.
+        //
+        // The switch table picks the driver of the compiler's family,
+        // and for the MSVC family that is "clang-cl" -- clang's
+        // MSVC-compatible driver.  But a database whose entries are
+        // clang commands has to say which language it is: "clang" for
+        // C, "clang++" for C++.  "clang-cl" says neither, because it
+        // compiles both.
+        //
+        // The options themselves are already clang's spelling, so the
+        // driver is the only thing that still spoke the original
+        // compiler's dialect here.
+        if (!args.empty()) {
+            args[0] = isCppTranslationUnit(cmd) ? "clang++" : "clang";
+        }
+
+        std::string dir = cmd.directory;
+        if (dir.empty()) dir = ccap::currentDir();
+        dir = ccap::normalizePath(dir);
+
+        if (!firstEntry) out += ",\n";
+        firstEntry = false;
+
+        out += "  {\n";
+        out += "    \"directory\": " + ccap::jsonQuote(dir) + ",\n";
+        out += "    \"arguments\": [";
+        for (size_t i = 0; i < args.size(); ++i) {
+            if (i) out += ", ";
+            out += ccap::jsonQuote(args[i]);
+        }
+        out += "],\n";
+        out += "    \"file\": " +
+               ccap::jsonQuote(absolutize(cmd.sourceFiles.front(), dir));
+
+        // The compiler the build actually used.
+        //
+        // This is an **extension** field: the JSON Compilation Database
+        // specification does not define it, and a consumer that does
+        // not know it ignores it.  It is here because the translated
+        // arguments have lost the one thing that only the original
+        // compiler can answer -- which target it was built for.  A
+        // consumer that needs the target (a front end that has to
+        // reproduce the build's preprocessor state) asks the original
+        // compiler; a consumer that does not, ignores the field.
+        if (!cmd.compilerPath.empty()) {
+            out += ",\n    \"compiler\": " + ccap::jsonQuote(cmd.compilerPath);
+        }
+        out += "\n  }";
+    }
+
+    if (!firstEntry) out += "\n";
+    out += "]\n";
+    return out;
+}
+
 std::string exportTranslatedCommands(const std::vector<CompileCommand>& commands,
                                       const AdapterRegistry& registry,
                                       const AdapterContext& ctx) {

@@ -347,6 +347,23 @@ if(MSVC)
 endif()
 add_test(NAME compdb_map COMMAND test_compdb_map)
 
+# clang 样式编译库的单元测试
+#
+# "clang-db" 这个输出格式是一份**与消费方的契约**：前端把 arguments
+# 原样交给 clang，所以它的失败必须与解析类的失败分开报 —— 前者错了
+# 会让整个前端拿到一份错的编译库，后者只影响一条命令。
+add_executable(test_compdb_clang_db tests/test_compdb_clang_db.cpp)
+target_link_libraries(test_compdb_clang_db PRIVATE ccap_compdb ccap_core)
+target_include_directories(test_compdb_clang_db PRIVATE
+  ${CCAP_MODULES_DIR}/ccap_compdb
+  ${CCAP_MODULES_DIR}/ccap_compdb/include
+  ${CCAP_MODULES_DIR}/ccap_core
+)
+if(MSVC)
+  target_compile_options(test_compdb_clang_db PRIVATE /utf-8)
+endif()
+add_test(NAME compdb_clang_db COMMAND test_compdb_clang_db)
+
 # .NET 后端的单元测试
 #
 # 它读的是一份**真实的** MSBuild diagnostic log（截取到 Csc 任务那一行），

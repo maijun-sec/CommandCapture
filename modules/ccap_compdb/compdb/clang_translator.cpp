@@ -60,36 +60,7 @@ namespace {
 // linking a C++ translation unit needs the C++ driver (it pulls in
 // libstdc++ / libc++).
 const char* driverFor(const CompileCommand& cmd) {
-    // ── The compiler may have been told the language explicitly ─────────
-    //
-    // MSVC's /TP (compile the following files as C++) and /Tp<file>
-    // (compile that file as C++) override the file extension.
-    //
-    // This matters because the driver choice changes the **ABI** of the
-    // produced object: clang++ links libstdc++, clang does not. Picking
-    // the driver from the extension alone would silently produce a
-    // different object than the original build did.
-    //
-    // Per-file overrides win over the global /TP.
-    for (const auto& src : cmd.sourceFiles) {
-        for (const auto& kv : cmd.perFileLanguages) {
-            if (kv.first == src) {
-                return (kv.second == "cpp") ? "clang++" : "clang";
-            }
-        }
-    }
-    if (cmd.forcedLanguage == "cpp") return "clang++";
-    if (cmd.forcedLanguage == "c") return "clang";
-
-    // ── Otherwise the extension decides ─────────────────────────────────
-    for (const auto& src : cmd.sourceFiles) {
-        std::string ext = ccap::extensionOf(src);
-        if (ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".c++" ||
-            ext == ".C" || ext == ".mm") {
-            return "clang++";
-        }
-    }
-    return "clang";
+    return isCppTranslationUnit(cmd) ? "clang++" : "clang";
 }
 
 // Map an MSVC /std: value to a clang -std= value.
@@ -120,6 +91,54 @@ const char* mapMsvcOptimisation(const std::string& value) {
 }
 
 }  // namespace
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The language of a translation unit
+// ═══════════════════════════════════════════════════════════════════════════
+
+// True when the command compiles a C++ translation unit.
+//
+// Three sources decide, and they are consulted in this order:
+//
+//   1. the per-file override -- MSVC's "/Tp<file>" says that one file
+//      is C++ whatever it is called
+//   2. the forced language -- MSVC's "/TP" says the following files are
+//      C++, "/TC" says they are C
+//   3. the file extension
+//
+// The order matters because the compiler was told more than the
+// extension says.  A ".c" file compiled with "/TP" is a C++ translation
+// unit, and one compiled with "/TC" is not -- and getting it wrong
+// changes the **ABI** of the produced object (clang++ links libstdc++,
+// clang does not) as well as the language the front end parses.
+//
+// This is the single place the answer is computed: the driver choice,
+// the option mapper and the compilation database exporter all ask it,
+// so they cannot disagree about what language a command is.
+bool isCppTranslationUnit(const CompileCommand& cmd) {
+    // 1. The per-file override.
+    for (const auto& src : cmd.sourceFiles) {
+        for (const auto& kv : cmd.perFileLanguages) {
+            if (kv.first == src) {
+                return kv.second == "cpp";
+            }
+        }
+    }
+
+    // 2. The forced language.
+    if (cmd.forcedLanguage == "cpp") return true;
+    if (cmd.forcedLanguage == "c") return false;
+
+    // 3. The extension.
+    for (const auto& src : cmd.sourceFiles) {
+        std::string ext = ccap::extensionOf(src);
+        if (ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".c++" ||
+            ext == ".C" || ext == ".mm") {
+            return true;
+        }
+    }
+    return false;
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // The conversion

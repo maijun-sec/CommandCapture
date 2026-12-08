@@ -811,6 +811,47 @@ struct CompdbConfig {
 // arguments is less error-prone.
 std::string exportClangCompilationDb(const std::vector<CompileCommand>& commands);
 
+// Export as a compilation database whose entries carry **clang-style**
+// arguments.
+//
+// The difference to exportClangCompilationDb():
+//
+//   exportClangCompilationDb()  -- a faithful record of the build: the
+//                                  original argv, whatever compiler
+//                                  produced it
+//   exportClangStyleCompilationDb() -- the *same* database (same
+//                                  working directory, same compilation
+//                                  unit per entry) with every entry
+//                                  rewritten into a clang command
+//
+// Why the second one exists: a front end that consumes a compilation
+// database wants the arguments it can hand straight to clang (or to
+// libclang).  A database in the original spelling forces every consumer
+// to re-implement the compiler's option syntax, and each consumer gets
+// it slightly wrong.
+//
+// The translation goes through the **switch table**, not through a
+// best-effort rewrite: the table knows which options change the meaning
+// of the translation unit (the include paths, the macros, the language
+// standard, the target triple, the forced includes) and which ones are
+// only about code generation.  The `level` decides which of the two
+// groups is kept -- "ast" keeps the first, "bc" keeps both.
+//
+// The working directory and the compilation unit are **preserved**: they
+// are what makes the database usable at all.  A relative include path
+// only resolves against the right directory.
+//
+// The entries carry one **extension** field, "compiler": the compiler
+// the build actually used.  The specification does not define it, and a
+// consumer that does not know it ignores it.  It is there because the
+// translated arguments have lost the one thing only the original
+// compiler can answer -- which target it was built for.
+std::string exportClangStyleCompilationDb(
+    const std::vector<CompileCommand>& commands,
+    const OptionMapper& mapper,
+    TranslateLevel level,
+    std::vector<MappingReport>* reports = nullptr);
+
 // Export as analyzer-style translated commands (one per line)
 //
 // Shape:
@@ -899,6 +940,16 @@ std::string exportMappingReports(const std::vector<CompileCommand>& commands,
 // Options with no clang equivalent are NOT silently dropped -- see
 // clangTranslationLosses() below.
 std::vector<std::string> toClangCommand(const CompileCommand& cmd);
+
+// True when the command compiles a C++ translation unit.
+//
+// The single source of that answer: the driver choice, the option
+// mapper and the compilation database exporter all ask it, so they
+// cannot disagree about what language a command is.
+//
+// The order of the three sources (per-file override, forced language,
+// file extension) is explained in the implementation.
+bool isCppTranslationUnit(const CompileCommand& cmd);
 
 // The options of a command that have no clang equivalent.
 //
